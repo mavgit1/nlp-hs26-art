@@ -1,7 +1,7 @@
 [project]
 name = "art-nlp"
 version = "0.1.0"
-description = "Project 1 (NLP HS26): ART with word embeddings and RNNs"
+description = "NLP HS26 course projects: abductive reasoning (ART) with embeddings, RNNs and Transformers"
 authors = [
     { name = "Marvin Huber", email = "146104145+mavgit1@users.noreply.github.com" }
 ]
@@ -15,6 +15,7 @@ dependencies = [
     "pydantic>=2.14.1",
     "python-dotenv>=1.2.4",
     "torch>=2.15.0",
+    "transformers>=5.27.0",
     "wandb>=0.31.0",
 ]
 
