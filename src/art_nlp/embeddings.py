@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .text import PAD, SEP, UNK, Vocab
+from .text import SEP, Vocab
 
 CACHE = Path(os.environ.get("ART_EMBEDDINGS", Path.home() / ".cache/nlp-hs26-art/embeddings"))
 DIM = 300
