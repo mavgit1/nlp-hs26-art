@@ -1,12 +1,17 @@
 """Command line shared by the training scripts: every config field is a --flag (also used by W&B sweeps)."""
 import argparse
+import json
 import os
 from dataclasses import asdict, fields
+from pathlib import Path
 
 import wandb
 from dotenv import load_dotenv
 
+from .evaluation import predict
+
 ENTITY = "marvin-huber-hochschule-luzern"
+DONE = Path("artifacts/done")  # one file per finished run, so an interrupted queue can resume
 
 
 def wandb_path(project: str) -> tuple[str, str]:
@@ -14,7 +19,7 @@ def wandb_path(project: str) -> tuple[str, str]:
 
 
 def main(config_cls, train, project: str, group) -> None:
-    """Parse flags into config_cls, then train with or without a W&B run."""
+    """Parse flags into config_cls, train, then optionally evaluate the best checkpoint."""
     load_dotenv()
     p = argparse.ArgumentParser()
     for f in fields(config_cls):
@@ -22,11 +27,30 @@ def main(config_cls, train, project: str, group) -> None:
         p.add_argument(f"--{f.name.replace('_', '-')}", type=kind, default=f.default)
     p.add_argument("--no-wandb", action="store_true")
     p.add_argument("--tags", nargs="*", default=[])
+    p.add_argument("--eval", nargs="*", default=[], choices=["train", "validation", "test"],
+                   help="evaluate the best checkpoint on these splits (test: final runs only)")
+    p.add_argument("--skip-done", action="store_true", help="do nothing if this run already finished")
     args = vars(p.parse_args())
-    no_wandb, tags = args.pop("no_wandb"), args.pop("tags")
+    no_wandb, tags, splits, skip_done = (args.pop(k) for k in ("no_wandb", "tags", "eval", "skip_done"))
     cfg = config_cls(**args)
+    done = DONE / f"{cfg.run_name()}.json"
+    if skip_done and done.exists():
+        print(f"skip {cfg.run_name()}: already done")
+        return
+
+    def finish(best: dict, run=None) -> None:
+        for split in splits:
+            loss, acc, out, _ = predict(best["checkpoint"], split)
+            best |= {f"{split}_eval/loss": loss, f"{split}_eval/acc": acc}
+            if run:
+                run.summary.update({f"{split}_eval/loss": loss, f"{split}_eval/acc": acc})
+                run.save(str(out), policy="now")
+        print(best)
+        done.parent.mkdir(parents=True, exist_ok=True)
+        done.write_text(json.dumps({**best, "checkpoint": str(best["checkpoint"]), "tags": tags}))
+
     if no_wandb:
-        print(train(cfg))
+        finish(train(cfg))
         return
     entity, project = wandb_path(project)
     with wandb.init(entity=entity, project=project, name=cfg.run_name(), group=group(cfg), tags=tags,
@@ -37,4 +61,4 @@ def main(config_cls, train, project: str, group) -> None:
         # sweeps may override config values
         cfg = config_cls(**{**asdict(cfg), **dict(run.config)})
         run.name = cfg.run_name()
-        print(train(cfg, run))
+        finish(train(cfg, run), run)
