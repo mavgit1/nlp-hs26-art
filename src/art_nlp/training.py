@@ -152,6 +152,7 @@ def fit(model, train_dl: DataLoader, val_dl: DataLoader, opt, cfg, state=None, s
                 win_loss, win_correct, win_n = 0.0, 0, 0
         val_loss, val_acc, _ = evaluate(model, val_dl, dev)
         log({"val/loss": val_loss, "val/acc": val_acc, "epoch": epoch + 1})
+        print(f"epoch {epoch + 1}: val loss {val_loss:.4f}, val acc {val_acc:.3f}", flush=True)
         if val_loss < best["val/loss"]:
             best = {"val/loss": val_loss, "val/acc": val_acc, "epoch": epoch + 1}
             torch.save({"config": asdict(cfg), "state": (state or torch.nn.Module.state_dict)(model), **best}, ckpt_path)
