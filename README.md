@@ -93,3 +93,10 @@ checkpoint kept (trainable weights only).
 
 Code written with the help of Claude Code (Anthropic). Validation edit types were
 labelled with the Claude API (Claude Opus 5.5), for error analysis only.
+
+## Author and license
+
+Marvin Huber, Lucerne University of Applied Sciences and Arts (HSLU), course
+NLP (I.BA_NLP.H2601), autumn semester 2026. Single-person course project.
+
+Code under the [MIT license](LICENSE).
