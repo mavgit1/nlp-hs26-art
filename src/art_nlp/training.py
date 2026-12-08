@@ -138,8 +138,6 @@ def fit(model, train_dl: DataLoader, val_dl: DataLoader, opt, cfg, state=None, s
             loss.backward()
             torch.nn.utils.clip_grad_norm_(params, cfg.clip)
             opt.step()
-            if sched:
-                sched.step()
             step += 1
             n = len(batch["label"])
             win_loss += loss.item() * n
@@ -150,6 +148,8 @@ def fit(model, train_dl: DataLoader, val_dl: DataLoader, opt, cfg, state=None, s
                 log({"train/loss": win_loss / win_n, "train/acc": win_correct / win_n,
                      "epoch": epoch + (i + 1) / len(train_dl), **lr})
                 win_loss, win_correct, win_n = 0.0, 0, 0
+            if sched:  # after logging, so the logged rate is the one just used
+                sched.step()
         val_loss, val_acc, _ = evaluate(model, val_dl, dev)
         log({"val/loss": val_loss, "val/acc": val_acc, "epoch": epoch + 1})
         print(f"epoch {epoch + 1}: val loss {val_loss:.4f}, val acc {val_acc:.3f}", flush=True)
