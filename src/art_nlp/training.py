@@ -111,15 +111,14 @@ def load_checkpoint(path: Path, dev=None) -> tuple[torch.nn.Module, Config, Voca
     return model.to(dev or device()), cfg, vocab, meta
 
 
-def train(cfg: Config, run=None) -> dict:
-    """Train with early stopping on validation loss; keeps the best checkpoint."""
-    seed_everything(cfg.seed)
-    dev = device()
-    vocab, matrix, meta = load_embeddings(cfg.embeddings)
-    train_dl, val_dl = loader(cfg, vocab, meta, "train", True, cfg.train_limit), loader(cfg, vocab, meta, "validation", False)
-    model = build_model(cfg, matrix).to(dev)
-    params = [p for p in model.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(params, lr=cfg.lr, weight_decay=cfg.weight_decay)
+def fit(model, train_dl: DataLoader, val_dl: DataLoader, opt, cfg, state=None, sched=None, run=None) -> dict:
+    """Training loop shared by all models; keeps the checkpoint with the best validation loss.
+
+    cfg needs epochs, patience (0 = no early stop), clip, log_every and run_name().
+    sched, if given, is stepped after every batch.
+    """
+    dev = next(model.parameters()).device
+    params = [p for g in opt.param_groups for p in g["params"]]
     ckpt_path = CHECKPOINTS / f"{run.name if run else cfg.run_name()}.pt"
     ckpt_path.parent.mkdir(parents=True, exist_ok=True)
     log = run.log if run else (lambda d: None)
@@ -139,27 +138,41 @@ def train(cfg: Config, run=None) -> dict:
             loss.backward()
             torch.nn.utils.clip_grad_norm_(params, cfg.clip)
             opt.step()
+            if sched:
+                sched.step()
             step += 1
             n = len(batch["label"])
             win_loss += loss.item() * n
             win_correct += (logits.argmax(-1) == batch["label"]).sum().item()
             win_n += n
             if step % cfg.log_every == 0 or i == len(train_dl) - 1:
+                lr = {"lr": sched.get_last_lr()[0]} if sched else {}
                 log({"train/loss": win_loss / win_n, "train/acc": win_correct / win_n,
-                     "epoch": epoch + (i + 1) / len(train_dl)})
+                     "epoch": epoch + (i + 1) / len(train_dl), **lr})
                 win_loss, win_correct, win_n = 0.0, 0, 0
         val_loss, val_acc, _ = evaluate(model, val_dl, dev)
         log({"val/loss": val_loss, "val/acc": val_acc, "epoch": epoch + 1})
         if val_loss < best["val/loss"]:
             best = {"val/loss": val_loss, "val/acc": val_acc, "epoch": epoch + 1}
-            torch.save({"config": asdict(cfg), "state": trainable_state(model), **best}, ckpt_path)
+            torch.save({"config": asdict(cfg), "state": (state or torch.nn.Module.state_dict)(model), **best}, ckpt_path)
             bad_epochs = 0
         else:
             bad_epochs += 1
-            if bad_epochs >= cfg.patience:
+            if cfg.patience and bad_epochs >= cfg.patience:
                 break
     if run:
         for k, v in best.items():
             run.summary[f"best/{k}"] = v
         run.summary["checkpoint"] = str(ckpt_path)
     return {**best, "checkpoint": ckpt_path}
+
+
+def train(cfg: Config, run=None) -> dict:
+    """Project 1 models: AdamW at a constant rate, early stopping on validation loss."""
+    seed_everything(cfg.seed)
+    vocab, matrix, meta = load_embeddings(cfg.embeddings)
+    train_dl, val_dl = loader(cfg, vocab, meta, "train", True, cfg.train_limit), loader(cfg, vocab, meta, "validation", False)
+    model = build_model(cfg, matrix).to(device())
+    params = [p for p in model.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(params, lr=cfg.lr, weight_decay=cfg.weight_decay)
+    return fit(model, train_dl, val_dl, opt, cfg, trainable_state, run=run)
