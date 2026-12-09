@@ -47,7 +47,7 @@ def main(config_cls, train, project: str, group) -> None:
                 run.save(str(out), policy="now")
         print(best)
         done.parent.mkdir(parents=True, exist_ok=True)
-        done.write_text(json.dumps({**best, "checkpoint": str(best["checkpoint"]), "tags": tags,
+        done.write_text(json.dumps({**best, "checkpoint": str(best.get("checkpoint", "")), "tags": tags,
                                     "wandb_id": run.id if run else None}))
 
     if no_wandb:
