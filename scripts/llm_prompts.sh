@@ -11,3 +11,8 @@ for i in plain middle careful; do run --bits 4 --instruction $i; done
 #    instead, zero-shot and with two solved train examples (shown with their Yes and their No hypothesis)
 run --bits 4 --mode each
 run --bits 4 --mode each --shots 2
+
+# 3) plain is the best wording (64.5 % against 55.9 % and 58.1 %). Remove its position bias by asking
+#    in both orders, and try solved train examples (even numbers, so both answers appear equally often)
+run --bits 4 --instruction plain --both-orders true
+for k in 2 4; do run --bits 4 --instruction plain --shots $k; done
