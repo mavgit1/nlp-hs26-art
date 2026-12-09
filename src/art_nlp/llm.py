@@ -3,7 +3,7 @@ import csv
 import math
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import torch
@@ -22,7 +22,10 @@ INSTRUCTIONS = {
                 "It has to follow from the beginning and lead to the ending."),
 }
 HYP_ONLY = "Which of the two sentences describes the more plausible event?"
+EACH = "Is the middle sentence a plausible explanation of how the story gets from its beginning to its ending?"
+EACH_HYP_ONLY = "Does this sentence describe a plausible event?"
 ANSWERS = ("1", "2")
+VERDICTS = ("Yes", "No")
 TRAIN_SAMPLE = 1000  # train is only measured, so a fixed sample is enough
 
 
@@ -30,7 +33,9 @@ TRAIN_SAMPLE = 1000  # train is only measured, so a fixed sample is enough
 class Config:
     checkpoint: str = "swiss-ai/Apertus-8B-Instruct-2509"
     bits: int = 8  # weight precision: 8 or 4 (quantized), 16 (not quantized)
-    instruction: str = "plain"  # key of INSTRUCTIONS
+    mode: str = "choice"  # choice: show both hypotheses, answer 1 or 2 | each: judge one at a time, Yes or No
+    instruction: str = "plain"  # choice only: key of INSTRUCTIONS
+    both_orders: bool = False  # choice only: average the scores over both orders of the hypotheses
     shots: int = 0  # solved train examples shown before the question
     cot: bool = False  # reason in text first, then answer
     hyp_only: bool = False  # probe: hide the observations
@@ -43,7 +48,8 @@ class Config:
 
     def run_name(self) -> str:
         probe = ("-hyponly" if self.hyp_only else "") + ("-swap" if self.swap else "")
-        return (f"llm-{self.checkpoint.split('/')[-1]}-{self.bits}bit-{self.instruction}-{self.shots}shot"
+        prompt = "each" if self.mode == "each" else self.instruction + ("-both" if self.both_orders else "")
+        return (f"llm-{self.checkpoint.split('/')[-1]}-{self.bits}bit-{prompt}-{self.shots}shot"
                 f"{'-cot' if self.cot else ''}{probe}-s{self.seed}")
 
     def group(self) -> str:
@@ -86,14 +92,31 @@ def messages(ex: Example, shots: list[Example], cfg: Config) -> list[dict]:
     return chat + [{"role": "user", "content": question(ex, cfg)}]
 
 
+def statement(ex: Example, hyp: str, cfg: Config) -> str:
+    """The user message that asks about one hypothesis on its own."""
+    if cfg.hyp_only:
+        return f"Sentence: {hyp}\n\n{EACH_HYP_ONLY}\nAnswer with Yes or No only."
+    return f"Beginning: {ex.obs1}\nMiddle: {hyp}\nEnding: {ex.obs2}\n\n{EACH}\nAnswer with Yes or No only."
+
+
+def messages_each(ex: Example, hyp: str, shots: list[Example], cfg: Config) -> list[dict]:
+    """Each solved example is shown twice: with its plausible (Yes) and its implausible (No) hypothesis."""
+    chat = [{"role": "system", "content": SYSTEM}]
+    for n, shot in enumerate(shots):
+        pairs = [(shot.hyps[shot.label], "Yes"), (shot.hyps[1 - shot.label], "No")]
+        for h, verdict in pairs[::-1] if n % 2 else pairs:
+            chat += [{"role": "user", "content": statement(shot, h, cfg)}, {"role": "assistant", "content": verdict}]
+    return chat + [{"role": "user", "content": statement(ex, hyp, cfg)}]
+
+
 def parse_answer(text: str) -> int:
     """Position named by the last 'Answer: 1|2' in generated text; -1 if there is none."""
     found = re.findall(r"Answer:\s*([12])", text)
     return int(found[-1]) - 1 if found else -1
 
 
-def answer_ids(tok) -> list[int]:
-    ids = [tok.encode(a, add_special_tokens=False) for a in ANSWERS]
+def answer_ids(tok, answers=ANSWERS) -> list[int]:
+    ids = [tok.encode(a, add_special_tokens=False) for a in answers]
     assert all(len(i) == 1 for i in ids), "each answer must be a single token"
     return [i[0] for i in ids]
 
@@ -109,9 +132,9 @@ def load_model(cfg: Config):
 
 
 @torch.no_grad()
-def score(model, tok, prompts: list[str], batch_size: int) -> tuple[torch.Tensor, torch.Tensor]:
+def score(model, tok, prompts: list[str], batch_size: int, answers=ANSWERS) -> tuple[torch.Tensor, torch.Tensor]:
     """Next-token logits of the two answers [N, 2], and their share of the probability mass [N]."""
-    ids, logits, mass = answer_ids(tok), [], []
+    ids, logits, mass = answer_ids(tok, answers), [], []
     for i in range(0, len(prompts), batch_size):
         enc = tok(prompts[i:i + batch_size], return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
         last = model(**enc).logits[:, -1].float()  # left padding: the last position is the answer slot
@@ -139,8 +162,29 @@ def split_examples(split: str, shot_ids: list[int], limit: int = 0) -> list[Exam
     return data[:limit or None]
 
 
+def render(tok, chat: list[dict]) -> str:
+    return tok.apply_chat_template(chat, tokenize=False, add_generation_prompt=True)
+
+
+def hypothesis_scores(model, tok, data: list[Example], shots: list[Example], cfg: Config):
+    """Scores [N, 2] of the hypotheses in the order shown, answer-token mass, one example prompt."""
+    if cfg.mode == "each":  # Yes minus No, for each hypothesis alone
+        prompts = [render(tok, messages_each(ex, h, shots, cfg)) for ex in data for h in ex.hyps]
+        logits, mass = score(model, tok, prompts, cfg.batch_size, VERDICTS)
+        scores = (logits[:, 0] - logits[:, 1]).view(len(data), 2)
+        return (scores.flip(1) if cfg.swap else scores), mass, prompts[0]
+    prompts = [render(tok, messages(ex, shots, cfg)) for ex in data]
+    scores, mass = score(model, tok, prompts, cfg.batch_size)
+    if cfg.both_orders:  # the same question with the hypotheses exchanged; average the log-probabilities
+        other = replace(cfg, swap=not cfg.swap)
+        flipped, _ = score(model, tok, [render(tok, messages(ex, shots, other)) for ex in data], cfg.batch_size)
+        scores = (scores.log_softmax(-1) + flipped.log_softmax(-1).flip(1)) / 2
+    return scores, mass, prompts[0]
+
+
 def evaluate(cfg: Config, run=None) -> dict:
     """Accuracy and loss of one prompt variant on cfg.splits; saves per-example predictions."""
+    assert not (cfg.cot and (cfg.shots or cfg.mode == "each" or cfg.both_orders)), "cot: zero-shot choice only"
     model, tok = load_model(cfg)
     train = load_split("train")
     shot_ids = pick_shots(train, cfg.shots, cfg.seed)
@@ -148,16 +192,15 @@ def evaluate(cfg: Config, run=None) -> dict:
     result = {}
     for split in cfg.splits.split(","):
         data = split_examples(split, shot_ids, cfg.limit)
-        prompts = [tok.apply_chat_template(messages(ex, shots, cfg), tokenize=False, add_generation_prompt=True)
-                   for ex in data]
         gold = torch.tensor([shown_label(ex, cfg) for ex in data])
         if cfg.cot:
-            texts = generate(model, tok, prompts, cfg.batch_size, cfg.max_new_tokens)
+            prompts = [render(tok, messages(ex, shots, cfg)) for ex in data]
+            texts, example = generate(model, tok, prompts, cfg.batch_size, cfg.max_new_tokens), prompts[0]
             pred = torch.tensor([parse_answer(t) for t in texts])
             prob = torch.full((len(data),), math.nan)
             metrics = {"invalid": (pred < 0).float().mean().item()}  # unparsable answers count as wrong
         else:
-            logits, mass = score(model, tok, prompts, cfg.batch_size)
+            logits, mass, example = hypothesis_scores(model, tok, data, shots, cfg)
             pred, prob, texts = logits.argmax(-1), logits.softmax(-1)[:, 1], [""] * len(data)
             metrics = {"loss": F.cross_entropy(logits, gold).item(), "answer_mass": mass.mean().item()}
         metrics["acc"] = (pred == gold).float().mean().item()
@@ -168,7 +211,7 @@ def evaluate(cfg: Config, run=None) -> dict:
     if "validation_eval/acc" in result:  # same summary keys as the trained models, for one ordering
         result |= {"val/acc": result["validation_eval/acc"], "val/loss": result.get("validation_eval/loss", math.nan)}
     if run:
-        run.summary.update({**result, "prompt_example": prompts[0],
+        run.summary.update({**result, "prompt_example": example,
                             **{f"best/{k}": v for k, v in result.items() if k.startswith("val/")}})
     return {**result, "epoch": 0}
 

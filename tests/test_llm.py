@@ -3,7 +3,8 @@ import torch
 from transformers import AutoTokenizer, LlamaConfig, LlamaForCausalLM
 
 from art_nlp.data import Example
-from art_nlp.llm import Config, answer_ids, messages, parse_answer, pick_shots, question, score, shown_label
+from art_nlp.llm import (VERDICTS, Config, answer_ids, hypothesis_scores, messages, messages_each, parse_answer,
+                         pick_shots, question, score, shown_label, statement)
 
 EX = Example("Tim went out.", "He came home wet.", ("It rained.", "It was sunny."), 0)
 
@@ -54,11 +55,34 @@ def test_prompt_is_the_same_every_day(tok):
     assert "date" not in text.lower() and text.endswith("<|assistant_start|>")
 
 
-def test_score_reads_the_answer_slot_despite_padding(tok):
-    assert len(answer_ids(tok)) == 2
+@pytest.fixture(scope="module")
+def model(tok):
     torch.manual_seed(0)
-    model = LlamaForCausalLM(LlamaConfig(vocab_size=len(tok), hidden_size=16, intermediate_size=32,
-                                         num_hidden_layers=1, num_attention_heads=2, num_key_value_heads=2)).eval()
+    return LlamaForCausalLM(LlamaConfig(vocab_size=len(tok), hidden_size=16, intermediate_size=32,
+                                        num_hidden_layers=1, num_attention_heads=2, num_key_value_heads=2)).eval()
+
+
+def test_each_mode_asks_about_one_hypothesis(tok):
+    assert len(answer_ids(tok, VERDICTS)) == 2
+    text = statement(EX, EX.hyps[1], Config(mode="each"))
+    assert "Middle: It was sunny." in text and "It rained." not in text and text.endswith("Answer with Yes or No only.")
+    assert "Tim" not in statement(EX, EX.hyps[1], Config(mode="each", hyp_only=True))
+    shot = Example("o1", "o2", ("good", "bad"), 0)
+    chat = messages_each(EX, EX.hyps[0], [shot, shot], Config(mode="each", shots=2))
+    assert [m["content"] for m in chat if m["role"] == "assistant"] == ["Yes", "No", "No", "Yes"]
+    assert "Middle: good" in chat[1]["content"] and "Middle: bad" in chat[3]["content"]
+
+
+def test_scores_that_cannot_prefer_a_position(tok, model):
+    data = [EX, Example("A dog barked.", "The cat ran.", ("It was loud.", "It was quiet."), 1)]
+    for cfg in (Config(mode="each"), Config(both_orders=True)):
+        shown, _, _ = hypothesis_scores(model, tok, data, [], cfg)
+        swapped, _, _ = hypothesis_scores(model, tok, data, [], Config(**{**cfg.__dict__, "swap": True}))
+        assert torch.allclose(shown, swapped.flip(1), atol=1e-4)  # each hypothesis keeps its score
+
+
+def test_score_reads_the_answer_slot_despite_padding(tok, model):
+    assert len(answer_ids(tok)) == 2
     short, long = "Is it 1 or 2?", "Here is a much longer question. " * 5 + "Is it 1 or 2?"
     alone, _ = score(model, tok, [short], batch_size=1)
     batched, mass = score(model, tok, [short, long], batch_size=2)
