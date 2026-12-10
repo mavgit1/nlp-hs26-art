@@ -57,7 +57,7 @@ sweeps = ws.Workspace(
     settings=SETTINGS,
     runset_settings=runset(runs, lambda r: "sweep" in r.tags, groupby=by_group, group_colors=COLORS))
 
-REWRITE = ["val_500_original_eval/acc", "val_500_rewritten_eval/acc", "test_eval_eval/acc"]
+REWRITE = ["val_500_original_eval/acc", "val_500_rewritten_eval/acc", "val_500_v2_eval/acc", "test_eval_eval/acc"]
 followup = ws.Workspace(
     entity=entity, project=project, name="Project 2: follow-up after the final evaluation",
     sections=[ws.Section(name="A. The frozen prompt on other LLMs (16-bit weights; Claude asked once)", is_open=True,
@@ -66,10 +66,12 @@ followup = ws.Workspace(
                                  wr.BarPlot(title="accuracy when asked once",
                                             metrics=["validation_eval/acc_once", "test_eval/acc_once"],
                                             orientation="h")]),
-              ws.Section(name="B. Model 2 on 5 000 train pairs, as written and rewritten (mean ± std, 3 seeds)",
+              ws.Section(name="B. Model 2 on other training pairs: rewritten, selected, controls (mean ± std, 3 seeds)",
                          is_open=True, panels=[
-                             wr.BarPlot(title="accuracy: validation as written, validation rewritten, test (1 432)",
-                                        metrics=REWRITE, orientation="h", **SEED_BAND)]),
+                             wr.BarPlot(title="accuracy on the 1 432 test examples", metrics=["test_eval_eval/acc"],
+                                        orientation="h", **SEED_BAND),
+                             wr.BarPlot(title="accuracy on validation: as written, first rewrite, second attempt",
+                                        metrics=REWRITE[:3], orientation="h", **SEED_BAND)]),
               curves("Validation (rewrite experiment)", train=False, grouped=True)],
     settings=SETTINGS,
     runset_settings=runset(runs, lambda r: "followup" in r.tags, groupby=by_group,

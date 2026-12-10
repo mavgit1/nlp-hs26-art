@@ -169,40 +169,72 @@ The Claude API returns no scores, so Fable is asked once and its answer is read 
   at the 91.4% reported for humans in the ART paper). Test pairs are harder in themselves.
   As for model 3, these models may have seen the public ART dev set in pretraining.
 
-### B. Rewriting the training data in the style of test (test-informed on purpose)
+### B. Is the training data part of the problem? (test-informed on purpose)
 
-Hypothesis: model 2 drops on test because test pairs are written differently (two separately
-written sentences instead of a small edit). This experiment looks at test inputs, so its test
-numbers are a diagnostic and not a result of the project. Claude Opus 5.5 saw 100 validation
-and 100 test items without labels, described the difference, and rewrote both hypotheses of
-5 000 train pairs and 500 validation pairs accordingly. Model 2 was then trained with the
-same recipe on these 5 000 pairs as written and as rewritten (3 seeds) and evaluated on the
-1 432 test examples that Claude had not seen.
+Hypothesis: model 2 drops on test because train pairs are written differently. In train and
+validation the implausible hypothesis is mostly a small edit of the plausible one (median 4
+differing words); in test the two are separately written sentences (median 13). These
+experiments look at 100 test inputs (no labels), so their test numbers are a diagnostic and
+not a result of the project. They are computed on the other 1 432 test examples.
 
-| Trained on (5 000 pairs) | Input | Val 500, as written | Val 500, rewritten | Test 1 432 |
-|---|---|---|---|---|
-| pairs as written | O1, H, O2 | 89.3 ± 1.0 | 82.1 ± 1.2 | 63.5 ± 0.9 |
-| rewritten pairs | O1, H, O2 | 74.9 ± 1.3 | 95.8 ± 0.6 | 57.2 ± 0.3 |
-| pairs as written | hypothesis only | 74.9 ± 2.0 | 60.7 ± 1.3 | 56.5 ± 0.5 |
-| rewritten pairs | hypothesis only | 48.1 ± 2.7 | 90.8 ± 0.7 | 51.1 ± 0.7 |
+How the less plausible hypothesis fails, classified by Claude Opus 5.5 on 100 pairs each
+(definitions in `src/art_nlp/followup.py`):
 
-![Model 2 trained on pairs as written and on rewritten pairs](results/figures/followup_rewrite.png)
+| Type of distractor | Validation | Test |
+|---|---|---|
+| negation or antonym inside the plausible sentence | 38% | 11% |
+| one constituent of the plausible sentence replaced | 40% | 14% |
+| separate event that contradicts the ending | 7% | 24% |
+| separate event that does not lead to the ending | 5% | 25% |
+| roles or order of events exchanged | 3% | 9% |
+| too vague to explain the ending | 2% | 8% |
+| other or unclear | 5% | 9% |
 
-- **The hypothesis is not supported**: training on rewritten pairs lowers test accuracy by
-  6 points.
-- **The rewrite created a stronger shortcut than the one it replaced.** Without the
-  observations, 90.8% of the rewritten validation pairs can be solved (pairs as written:
-  74.9%). The implausible sentences Claude wrote are recognisable on their own, and that
-  pattern does not exist in test (51.1%).
-- **Style alone does not make test hard.** A model trained on the pairs as written still
-  reaches 82.1% on rewritten pairs but 63.5% on test. The ART authors filtered the test pairs
-  to be hard for a BERT model; a description of how they are written does not reproduce that.
-- Limits: one rewrite with one prompt, not tuned; rewritten hypotheses are longer than test
-  hypotheses (12.6 against 8.6 words); 5 000 of the 16 801 train pairs. I read 50 rewritten
-  pairs: in all of them the plausible hypothesis was still the better one.
+Model 2 was trained with the same recipe on six sets of pairs (3 seeds each):
 
-Cost: about 15 USD for the Claude API (batch) and under 1 USD for 27 minutes on a rented
-RTX PRO 6000 (96 GB).
+- **First rewrite.** Opus described the difference in free text and rewrote both hypotheses of
+  5 000 train pairs.
+- **Second attempt.** Opus wrote three distractors per story from the type definitions (no
+  examples), with a type and a word count per sentence drawn at random; surface errors were
+  added by script at the rate counted in test; a held-out model with the recipe of model 2
+  then kept the distractor it found hardest, as the ART authors did for their test split.
+  Checked before training: sentence length and which hypothesis is longer match test, a
+  hypothesis-only model solves about as many pairs as for the pairs as written, and Claude
+  Fable 5.2 agrees with 97% of the labels.
+- **Controls without generated text.** The 2 595 train pairs with at least 9 differing words,
+  as many with at most 4, and the 5 000 train pairs a hypothesis-only model gets most wrong.
+
+| Trained on | Test 1 432 | Test, hypothesis only | Gain from O1, O2 |
+|---|---|---|---|
+| 5 000 pairs as written | 63.5 ± 0.9 | 56.5 ± 0.5 | 7.0 |
+| the same stories, first rewrite | 57.2 ± 0.3 | 51.1 ± 0.7 | 6.1 |
+| the same stories, second attempt | 57.9 ± 0.5 | 52.7 ± 0.4 | 5.2 |
+| 2 595 pairs with small edits | 61.1 ± 1.0 | 55.0 ± 1.3 | 6.1 |
+| 2 595 pairs with large edits | 58.8 ± 0.4 | 53.0 ± 0.3 | 5.8 |
+| 5 000 pairs hard for hypothesis-only | 58.8 ± 1.3 | 49.3 ± 1.7 | 9.5 |
+
+![Test accuracy of model 2 for six training sets](results/figures/followup_training_data.png)
+
+- **The hypothesis is not supported.** No training set beats the pairs as written, whether
+  the pairs are rewritten to resemble test, chosen for large edits or chosen to be free of
+  hypothesis-only cues.
+- **What changes is the hypothesis-only part.** The gain from reading the story is 5 to 10
+  points on test for every training set. The differences between the rows follow the
+  hypothesis-only column: cues in the train hypotheses carry over to test a little, and every
+  change to the pairs removes some of that without adding reasoning.
+- **The first rewrite added a shortcut of its own.** Without the observations, 90.8% of its
+  validation pairs can be solved (pairs as written: 74.9%); the second attempt brought this
+  down to 72.7%.
+- **The limit looks like the model, not the data.** LLMs reach 77 to 92% on test without any
+  training (part A), while `roberta-base` stays near 60% whatever its 5 000 training pairs
+  look like.
+- Limits: the generated pairs approach test but do not reproduce it (a model trained on the
+  pairs as written solves 74.4% of the second-attempt validation pairs and 63.5% of test);
+  one generation prompt, chosen from two on a 200-story pilot; one selection round; 5 000
+  pairs; one model size.
+
+Cost of the whole follow-up: about 39 USD for the Claude API and 1.40 USD for 64 minutes of
+rented GPU time (RTX PRO 6000 96 GB, RTX 5090).
 
 ## Setup
 
@@ -231,8 +263,10 @@ needs `ANTHROPIC_API_KEY` in `.env`.
 7. Follow-up (needs an `ANTHROPIC_API_KEY` for the first two lines and a GPU with 80 GB for the
    27B model): `followup/claude_eval.py submit` then `collect`; `followup/rewrite.py describe`,
    `submit`, `collect` (or `build`, which rebuilds the data files from the saved
-   `followup/data/rewrites.json` without the API); `followup/gpu_queue.sh rewrite` and `llms`;
-   `notebooks/04_followup.ipynb`
+   `followup/data/rewrites.json` without the API); `followup/gpu_queue.sh rewrite` and `llms`.
+   Second attempt: `followup/rewrite2.py tag`, `submit`, `collect`; `followup/gpu_queue.sh select`
+   (or `followup/adversary.py rebuild`, which writes the selected data files again without a
+   GPU), then `rewrite2` and `controls`. Analysis: `notebooks/04_followup.ipynb`
 
 A single run: `uv run python scripts/train_transformer.py --pretrained true --lr 3e-5 --layout story`
 or `uv run python scripts/llm_eval.py --bits 8 --both-orders true` (every field of the config
@@ -253,7 +287,7 @@ checkpoint with the best validation loss is kept. Tokenizer: the pretrained byte
 - `src/art_nlp/evaluation.py`: predictions of a saved checkpoint on a split
 - `src/art_nlp/cli.py`, `views.py`: command-line flags and W&B logging, W&B view helpers
 - `src/art_nlp/followup.py`, `followup/`: fixed samples, prompts and scripts of the follow-up
-- `tests/`: 47 tests, among them: both models have the same architecture, inputs are never
+- `tests/`: 52 tests, among them: both models have the same architecture, inputs are never
   truncated silently, the LLM scores do not depend on padding or on hypothesis order
 
 # Project 1: word embeddings and RNNs
@@ -361,8 +395,8 @@ Claude Code (Anthropic) was used for:
 
 In Project 1, validation edit types were labelled with the Claude API (Claude Opus 5.5), for
 error analysis only; Project 2 reuses these labels. In the follow-up of Project 2, the Claude
-API was used as a model under test (Claude Fable 5.2) and to rewrite training pairs
-(Claude Opus 5.5).
+API was used as a model under test and to check labels (Claude Fable 5.2), and to classify
+and write hypotheses (Claude Opus 5.5).
 
 # Author and license
 
