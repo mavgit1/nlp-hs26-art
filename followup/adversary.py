@@ -6,6 +6,7 @@ Every example is scored by a model that was trained on other stories (5 folds), 
   pilot           the same for the pilot candidates, next to the same stories as written and as first rewritten
   select          per story keep the distractor a full-input model finds hardest -> data/*_v2.jsonl
   subsets         controls from the train pairs as written: by edit size, and hard for a hypothesis-only model
+  rebuild         write the data files of select and subsets again from the saved choices (no GPU needed)
 """
 import argparse
 import json
@@ -94,7 +95,7 @@ if __name__ == "__main__":
     import os
     os.chdir(ROOT)
     p = argparse.ArgumentParser()
-    p.add_argument("step", choices=["detect", "pilot", "select", "subsets"])
+    p.add_argument("step", choices=["detect", "pilot", "select", "subsets", "rebuild"])
     p.add_argument("files", nargs="*")
     args = p.parse_args()
     out = F.DATA / "adversary.json"
@@ -133,6 +134,17 @@ if __name__ == "__main__":
                    "select/val_which": dict(zip(map(str, val_ids), val_which)),
                    "shortcut/train_5000_v2": shortcut(chosen)}
         print({k: round(v, 3) for k, v in record.items() if isinstance(v, float)})
+    elif args.step == "rebuild":
+        candidates = json.loads((F.DATA / "candidates.json").read_text())
+        for name, data, key in (("train_5000", train, "select/train_which"), ("val_500", load_split("validation"), "select/val_which")):
+            ids = [int(i) for i in record[key]]
+            pairs = [pairs_of(candidates[name], name, data, [i])[0][record[key][str(i)]] for i in ids]
+            save_jsonl(F.DATA / f"{name}_v2.jsonl", pairs, ids)
+        diff = lambda e: len(set(e.hyps[0].lower().split()) ^ set(e.hyps[1].lower().split()))
+        subsets = {"large_edits": [n for n, e in enumerate(train) if diff(e) >= 9],
+                   "small_edits": record["subsets/small_ids"], "hard_5000": record["subsets/hard_ids"]}
+        for name, ids in subsets.items():
+            save_jsonl(F.DATA / f"train_{name}.jsonl", [train[n] for n in ids], ids)
     else:
         diff = lambda e: len(set(e.hyps[0].lower().split()) ^ set(e.hyps[1].lower().split()))
         large = [n for n, e in enumerate(train) if diff(e) >= 9]
@@ -143,6 +155,7 @@ if __name__ == "__main__":
         hard = sorted(gold.argsort()[:5000].tolist())  # the 5 000 pairs a hypothesis-only model gets most wrong
         save_jsonl(F.DATA / "train_hard_5000.jsonl", [train[n] for n in hard], hard)
         record |= {"shortcut/train": (gold > 0.5).float().mean().item(), "subsets/large_edits": len(large),
+                   "subsets/hard_ids": hard, "subsets/small_ids": small,
                    "subsets/hard_solved_by_hyp_only": (gold[hard] > 0.5).float().mean().item()}
         print({k: round(v, 3) for k, v in record.items() if isinstance(v, (int, float))})
     out.write_text(json.dumps(record, indent=1) + "\n")

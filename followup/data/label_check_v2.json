@@ -1,0 +1,19 @@
+{
+ "pairs": 150,
+ "share": {
+  "unstable": 0.013333333333333334,
+  "agrees": 0.9733333333333334,
+  "disagrees": 0.013333333333333334
+ },
+ "by_kind": {
+  "selected": {
+   "agrees": 146,
+   "unstable": 2,
+   "disagrees": 2
+  }
+ },
+ "requests": 300,
+ "input_tokens": 40384,
+ "output_tokens": 23018,
+ "cost_usd": 0.62
+}
