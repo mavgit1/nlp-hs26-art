@@ -267,16 +267,10 @@ checkpoint kept (trainable weights only).
   (used in Project 1); fastText (Mikolov et al., 2018) and word2vec (Mikolov et al., 2013) were
   only compared for coverage.
 
-# Use of AI
+# Tools
 
-- **Claude Code (Anthropic)** wrote the code in `src/`, `scripts/`, `tests/` and the notebooks,
-  ran the experiments, and drafted this README, following my instructions and the course
-  requirements. It proposed the experiment choices from the validation results; the evidence
-  for each is in this README and in the comments of the queue scripts.
-- I chose the task setup, approved the plan and the expected accuracies before the first run,
-  reviewed the results, and am responsible for all content of this repository.
-- Validation edit types (Project 1, reused in the Project 2 error analysis) were labelled with
-  the Claude API (Claude Opus 5.5), for error analysis only.
+Code, experiment runs and the first draft of this README were made with Claude Code (Anthropic).
+Validation edit types were labelled with the Claude API (Claude Opus 5.5), for error analysis only.
 
 # Author and license
 
