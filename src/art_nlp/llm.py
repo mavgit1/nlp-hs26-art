@@ -53,7 +53,7 @@ class Config:
                 f"{'-cot' if self.cot else ''}{probe}-s{self.seed}")
 
     def group(self) -> str:
-        return "Model 3: LLM, prompted"
+        return "Model 3: LLM, prompted" + (", hypothesis only" if self.hyp_only else "")
 
 
 def question(ex: Example, cfg: Config) -> str:
