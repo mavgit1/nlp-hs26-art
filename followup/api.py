@@ -1,5 +1,6 @@
 """Claude API plumbing for the follow-up scripts: direct calls for pilots, batches for the full jobs."""
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from dotenv import load_dotenv
 
 PRICE = {"claude-fable-5-2": (8.0, 40.0), "claude-opus-5-5": (4.0, 20.0)}  # $ per million input, output tokens
 STATE = Path("artifacts/followup")
+os.chdir(Path(__file__).resolve().parent.parent)  # all paths are relative to the repository root
 
 
 def client() -> anthropic.Anthropic:
