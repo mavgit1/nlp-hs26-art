@@ -90,16 +90,6 @@ def pairs_of(candidates: dict, name: str, data: list[Example], ids: list[int]) -
     return examples, stories
 
 
-def hardest(examples: list[Example], stories: list[int], gold: torch.Tensor) -> tuple[list[Example], list[int], list[int]]:
-    """Per story the pair with the lowest probability of the gold hypothesis; also which candidate it was."""
-    best = {}
-    for n, story in enumerate(stories):
-        if story not in best or gold[n] < gold[best[story]]:
-            best[story] = n
-    first = {story: stories.index(story) for story in best}
-    return [examples[n] for n in best.values()], list(best), [n - first[s] for s, n in best.items()]
-
-
 if __name__ == "__main__":
     import os
     os.chdir(ROOT)
@@ -129,11 +119,12 @@ if __name__ == "__main__":
         candidates = json.loads((F.DATA / "candidates.json").read_text())
         pairs, stories = pairs_of(candidates["train_5000"], "train_5000", train, F.TRAIN_5000)
         gold = out_of_fold(pairs, stories, hyp_only=False)
-        chosen, ids, which = hardest(pairs, stories, gold)
+        chosen, ids, which = F.hardest(pairs, stories, gold.tolist())
         save_jsonl(F.DATA / "train_5000_v2.jsonl", chosen, ids)
         validation = load_split("validation")
         val_pairs, val_stories = pairs_of(candidates["val_500"], "val_500", validation, F.VAL_500)
-        val_chosen, val_ids, val_which = hardest(val_pairs, val_stories, scores(pairs, val_pairs, hyp_only=False))
+        val_chosen, val_ids, val_which = F.hardest(val_pairs, val_stories,
+                                                      scores(pairs, val_pairs, hyp_only=False).tolist())
         save_jsonl(F.DATA / "val_500_v2.jsonl", val_chosen, val_ids)
         record |= {"select/adversary_acc_all_candidates": (gold > 0.5).float().mean().item(),
                    "select/adversary_acc_chosen": sum(gold[n] > 0.5 for n in

@@ -71,3 +71,9 @@ def test_candidate_pairs_share_the_plausible_sentence_and_keep_the_label():
     pairs = F.candidate_pairs(second, "It poured.", ["He swam.", "He slept.", "He ran."], "key", RATES)
     assert [p.hyps for p in pairs] == [("He swam.", "It poured."), ("He slept.", "It poured."), ("He ran.", "It poured.")]
     assert all(p.label == 1 for p in pairs)
+
+
+def test_hardest_keeps_one_pair_per_story():
+    pairs = F.candidate_pairs(EX, "It poured.", ["He swam.", "He slept.", "He ran."], "key", RATES) * 2
+    chosen, ids, which = F.hardest(pairs, [4, 4, 4, 9, 9, 9], [0.9, 0.2, 0.6, 0.1, 0.8, 0.7])
+    assert ids == [4, 9] and which == [1, 0] and [c.hyps[1] for c in chosen] == ["He slept.", "He swam."]

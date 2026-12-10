@@ -206,3 +206,13 @@ def candidate_pairs(ex: Example, plausible: str, distractors: list[str], key: st
     """One example per distractor, sharing the plausible sentence; script noise applied to every sentence."""
     good = noisy(plausible, f"{key}-plausible", rates)
     return [rewritten(ex, good, noisy(d, f"{key}-{n}", rates)) for n, d in enumerate(distractors)]
+
+
+def hardest(examples: list[Example], stories: list[int], gold: list[float]) -> tuple[list[Example], list[int], list[int]]:
+    """Per story the pair whose gold hypothesis got the lowest probability from the adversary.
+    Returns the chosen pairs, their story ids, and which candidate of the story each one was."""
+    best = {}
+    for n, story in enumerate(stories):
+        if story not in best or gold[n] < gold[best[story]]:
+            best[story] = n
+    return [examples[n] for n in best.values()], list(best), [n - stories.index(s) for s, n in best.items()]
