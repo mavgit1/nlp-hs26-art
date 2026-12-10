@@ -269,8 +269,14 @@ checkpoint kept (trainable weights only).
 
 # Tools
 
-Code, experiments and this README were written with Claude Code (Anthropic). I also used it to
-compare options before deciding, for example the pros and cons of candidate models and methods.
+Claude Code (Anthropic) was used for:
+
+- extensive assistance in writing the code
+- running and monitoring the experiments on a fixed schedule, for example restarting a queue
+  after an out-of-memory error
+- evaluating options and researching available technologies
+- drafting text documents
+
 In Project 1, validation edit types were labelled with the Claude API (Claude Opus 5.5), for
 error analysis only; Project 2 reuses these labels.
 
