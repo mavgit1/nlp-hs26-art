@@ -8,6 +8,7 @@ from pathlib import Path
 import wandb
 from dotenv import load_dotenv
 
+from .data import split_name
 from .evaluation import predict
 
 ENTITY = "marvin-huber-hochschule-luzern"
@@ -27,8 +28,8 @@ def main(config_cls, train, project: str, group) -> None:
         p.add_argument(f"--{f.name.replace('_', '-')}", type=kind, default=f.default)
     p.add_argument("--no-wandb", action="store_true")
     p.add_argument("--tags", nargs="*", default=[])
-    p.add_argument("--eval", nargs="*", default=[], choices=["train", "validation", "test"],
-                   help="evaluate the best checkpoint on these splits (test: final runs only)")
+    p.add_argument("--eval", nargs="*", default=[],
+                   help="evaluate the best checkpoint on these splits or .jsonl files (test: final runs only)")
     p.add_argument("--skip-done", action="store_true", help="do nothing if this run already finished")
     args = vars(p.parse_args())
     no_wandb, tags, splits, skip_done = (args.pop(k) for k in ("no_wandb", "tags", "eval", "skip_done"))
@@ -41,9 +42,10 @@ def main(config_cls, train, project: str, group) -> None:
     def finish(best: dict, run=None) -> None:
         for split in splits:
             loss, acc, out, _ = predict(best["checkpoint"], split)
-            best |= {f"{split}_eval/loss": loss, f"{split}_eval/acc": acc}
+            scores = {f"{split_name(split)}_eval/loss": loss, f"{split_name(split)}_eval/acc": acc}
+            best |= scores
             if run:
-                run.summary.update({f"{split}_eval/loss": loss, f"{split}_eval/acc": acc})
+                run.summary.update(scores)
                 run.save(str(out), policy="now")
         print(best)
         done.parent.mkdir(parents=True, exist_ok=True)

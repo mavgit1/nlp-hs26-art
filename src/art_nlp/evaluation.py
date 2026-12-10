@@ -5,6 +5,7 @@ from pathlib import Path
 import torch
 
 from . import training, transformer
+from .data import split_name
 
 PREDICTIONS = Path("results/predictions")
 
@@ -24,7 +25,7 @@ def predict(path: Path, split: str) -> tuple[float, float, Path, str]:
     data = make_loader(split)
     loss, acc, probs = training.evaluate(model, data, next(model.parameters()).device)
     PREDICTIONS.mkdir(parents=True, exist_ok=True)
-    out = PREDICTIONS / f"{path.stem}-{split}.csv"
+    out = PREDICTIONS / f"{path.stem}-{split_name(split)}.csv"
     with out.open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["idx", "label", "prob_h2", "pred"])

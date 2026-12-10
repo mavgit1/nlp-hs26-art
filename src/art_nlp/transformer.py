@@ -8,7 +8,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 from transformers import AutoConfig, AutoModelForMultipleChoice, AutoTokenizer
 
-from .data import Example, load_split
+from .data import Example, load_split, split_name
 from .training import device, fit, seed_everything
 
 LAYOUTS = ("context", "story")
@@ -31,10 +31,13 @@ class Config:
     seed: int = 0
     log_every: int = 50
     train_limit: int = 0  # >0: use only the first N train examples (sanity checks)
+    train_data: str = "train"  # follow-up experiments: a .jsonl file instead of the course split
+    val_data: str = "validation"
 
     def run_name(self) -> str:
         init = "pretrained" if self.pretrained else "scratch"
         extra = "" if self.batch_size == 32 else f"-b{self.batch_size}"
+        extra += "" if self.train_data == "train" else f"-{split_name(self.train_data)}"
         return (f"{init}-{self.checkpoint.split('/')[-1]}-{'hyponly' if self.hyp_only else self.layout}"
                 f"-lr{self.lr:g}-e{self.epochs}{extra}-s{self.seed}")
 
@@ -128,7 +131,7 @@ def train(cfg: Config, run=None) -> dict:
     """AdamW with a one-cycle schedule; the best validation checkpoint is kept."""
     seed_everything(cfg.seed)
     tok = AutoTokenizer.from_pretrained(cfg.checkpoint)
-    train_dl, val_dl = loader(cfg, tok, "train", True, cfg.train_limit), loader(cfg, tok, "validation", False)
+    train_dl, val_dl = loader(cfg, tok, cfg.train_data, True, cfg.train_limit), loader(cfg, tok, cfg.val_data, False)
     model = ChoiceModel(cfg.checkpoint, cfg.pretrained).to(device())
     opt = torch.optim.AdamW(model.param_groups(cfg.lr, cfg.head_lr_mult), weight_decay=cfg.weight_decay)
     sched = one_cycle(opt, cfg.epochs * len(train_dl), cfg.warmup)
