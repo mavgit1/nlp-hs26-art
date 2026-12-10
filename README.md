@@ -269,8 +269,10 @@ checkpoint kept (trainable weights only).
 
 # Tools
 
-Code, experiment runs and the first draft of this README were made with Claude Code (Anthropic).
-Validation edit types were labelled with the Claude API (Claude Opus 5.5), for error analysis only.
+Code, experiments and this README were written with Claude Code (Anthropic). I also used it to
+compare options before deciding, for example the pros and cons of candidate models and methods.
+In Project 1, validation edit types were labelled with the Claude API (Claude Opus 5.5), for
+error analysis only; Project 2 reuses these labels.
 
 # Author and license
 
