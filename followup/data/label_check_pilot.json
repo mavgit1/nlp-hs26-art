@@ -1,0 +1,33 @@
+{
+ "pairs": 150,
+ "share": {
+  "agrees": 1.0
+ },
+ "by_kind": {
+  "contradicts_beginning": {
+   "agrees": 1
+  },
+  "contradicts_ending": {
+   "agrees": 36
+  },
+  "negation": {
+   "agrees": 27
+  },
+  "off_path": {
+   "agrees": 34
+  },
+  "role_or_order": {
+   "agrees": 16
+  },
+  "substitution": {
+   "agrees": 21
+  },
+  "vague": {
+   "agrees": 15
+  }
+ },
+ "requests": 300,
+ "input_tokens": 40412,
+ "output_tokens": 14102,
+ "cost_usd": 0.44
+}
