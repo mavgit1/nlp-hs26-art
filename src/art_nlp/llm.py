@@ -85,10 +85,11 @@ def pick_shots(train: list[Example], k: int, seed: int) -> list[int]:
 
 
 def messages(ex: Example, shots: list[Example], cfg: Config) -> list[dict]:
-    chat = [{"role": "system", "content": SYSTEM}]
+    """Solved examples keep their order under swap: only the question asked is shown the other way round."""
+    chat, fixed = [{"role": "system", "content": SYSTEM}], replace(cfg, swap=False)
     for shot in shots:
-        chat += [{"role": "user", "content": question(shot, cfg)},
-                 {"role": "assistant", "content": ANSWERS[shown_label(shot, cfg)]}]
+        chat += [{"role": "user", "content": question(shot, fixed)},
+                 {"role": "assistant", "content": ANSWERS[shown_label(shot, fixed)]}]
     return chat + [{"role": "user", "content": question(ex, cfg)}]
 
 

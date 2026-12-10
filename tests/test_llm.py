@@ -73,11 +73,20 @@ def test_each_mode_asks_about_one_hypothesis(tok):
     assert "Middle: good" in chat[1]["content"] and "Middle: bad" in chat[3]["content"]
 
 
+def test_swap_leaves_solved_examples_alone():
+    shot = Example("o1", "o2", ("good", "bad"), 0)
+    plain, swapped = (messages(EX, [shot], Config(shots=1, swap=s)) for s in (False, True))
+    assert plain[:-1] == swapped[:-1]  # same solved example, same answer
+    assert "1: It rained." in plain[-1]["content"] and "2: It rained." in swapped[-1]["content"]
+
+
 def test_scores_that_cannot_prefer_a_position(tok, model):
     data = [EX, Example("A dog barked.", "The cat ran.", ("It was loud.", "It was quiet."), 1)]
-    for cfg in (Config(mode="each"), Config(both_orders=True)):
-        shown, _, _ = hypothesis_scores(model, tok, data, [], cfg)
-        swapped, _, _ = hypothesis_scores(model, tok, data, [], Config(**{**cfg.__dict__, "swap": True}))
+    shot = Example("o1", "o2", ("good", "bad"), 1)
+    for cfg in (Config(mode="each"), Config(both_orders=True), Config(both_orders=True, shots=1)):
+        shots = [shot] * cfg.shots
+        shown, _, _ = hypothesis_scores(model, tok, data, shots, cfg)
+        swapped, _, _ = hypothesis_scores(model, tok, data, shots, Config(**{**cfg.__dict__, "swap": True}))
         assert torch.allclose(shown, swapped.flip(1), atol=1e-4)  # each hypothesis keeps its score
 
 
