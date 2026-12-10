@@ -131,6 +131,79 @@ Experiment tracking (W&B project `marvin-huber-hochschule-luzern/nlp-hs26-art-p2
 [final models](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=ql2dyraeaxt) and
 [sweeps and prompts](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=ufrta86vi7x).
 
+## Follow-up after the final evaluation
+
+These runs were made after the three models were frozen and evaluated. They change nothing
+above; they test two explanations offered in the interpretation. Analysis in
+`notebooks/04_followup.ipynb`, runs under the W&B tag `followup`
+([saved view](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=quvt28lzrrw)).
+
+### A. The same prompt on other LLMs
+
+The frozen prompt of model 3, unchanged, on the same model with 16-bit weights, on two Qwen
+models and on Claude Fable 5.2. Accuracy in %; validation is a fixed subset of 500 examples.
+The Claude API returns no scores, so Fable is asked once and its answer is read as text.
+
+| Model | Val, asked once | Val, both orders | Test, asked once | Test, both orders |
+|---|---|---|---|---|
+| Apertus 8B, 8-bit (model 3) | 78.2 | 83.6 | 65.4 | 71.2 |
+| Apertus 8B, 16-bit | 89.2 | 91.6 | 74.7 | 77.5 |
+| Qwen3.5 9B, 16-bit | 92.8 | 95.4 | 81.8 | 83.6 |
+| Qwen3.8 27B, 16-bit | 95.4 | 96.2 | 86.4 | 87.2 |
+| Claude Fable 5.2 (API) | 98.6 | – | 91.9 | – |
+
+![Test accuracy of five LLMs with the frozen prompt](results/figures/followup_llms.png)
+
+- **8-bit weights cost model 3 about 6 points on test** (71.2% against 77.5%), and most of
+  its position preference: asked once, the 16-bit model names the first hypothesis in 50% of
+  its answers, the 8-bit model in 37%. The position bias I reported is largely an effect of
+  the quantized weights, not of the model.
+- **8-bit results are not stable per example.** The same 8-bit setup on another GPU gives the
+  same accuracy (71.3%) but the same prediction on only 83% of the test examples, and 69.0% at
+  another batch size. With 16-bit weights two batch sizes agree on 98%.
+- **Asking in both orders helps less the stronger the model is**: 5.8 points for the 8-bit
+  model, 2.8 at 16 bit, 1.8 for Qwen 9B, 0.8 for Qwen 27B.
+- **Model family and size both matter.** At about the same size, Qwen 9B is 6 points above
+  Apertus on test; three times the size adds another 3.6.
+- **Every LLM loses 7 to 14 points from validation to test**, Fable included (98.6% to 91.9%,
+  at the 91.4% reported for humans in the ART paper). Test pairs are harder in themselves.
+  As for model 3, these models may have seen the public ART dev set in pretraining.
+
+### B. Rewriting the training data in the style of test (test-informed on purpose)
+
+Hypothesis: model 2 drops on test because test pairs are written differently (two separately
+written sentences instead of a small edit). This experiment looks at test inputs, so its test
+numbers are a diagnostic and not a result of the project. Claude Opus 5.5 saw 100 validation
+and 100 test items without labels, described the difference, and rewrote both hypotheses of
+5 000 train pairs and 500 validation pairs accordingly. Model 2 was then trained with the
+same recipe on these 5 000 pairs as written and as rewritten (3 seeds) and evaluated on the
+1 432 test examples that Claude had not seen.
+
+| Trained on (5 000 pairs) | Input | Val 500, as written | Val 500, rewritten | Test 1 432 |
+|---|---|---|---|---|
+| pairs as written | O1, H, O2 | 89.3 ± 1.0 | 82.1 ± 1.2 | 63.5 ± 0.9 |
+| rewritten pairs | O1, H, O2 | 74.9 ± 1.3 | 95.8 ± 0.6 | 57.2 ± 0.3 |
+| pairs as written | hypothesis only | 74.9 ± 2.0 | 60.7 ± 1.3 | 56.5 ± 0.5 |
+| rewritten pairs | hypothesis only | 48.1 ± 2.7 | 90.8 ± 0.7 | 51.1 ± 0.7 |
+
+![Model 2 trained on pairs as written and on rewritten pairs](results/figures/followup_rewrite.png)
+
+- **The hypothesis is not supported**: training on rewritten pairs lowers test accuracy by
+  6 points.
+- **The rewrite created a stronger shortcut than the one it replaced.** Without the
+  observations, 90.8% of the rewritten validation pairs can be solved (pairs as written:
+  74.9%). The implausible sentences Claude wrote are recognisable on their own, and that
+  pattern does not exist in test (51.1%).
+- **Style alone does not make test hard.** A model trained on the pairs as written still
+  reaches 82.1% on rewritten pairs but 63.5% on test. The ART authors filtered the test pairs
+  to be hard for a BERT model; a description of how they are written does not reproduce that.
+- Limits: one rewrite with one prompt, not tuned; rewritten hypotheses are longer than test
+  hypotheses (12.6 against 8.6 words); 5 000 of the 16 801 train pairs. I read 50 rewritten
+  pairs: in all of them the plausible hypothesis was still the better one.
+
+Cost: about 15 USD for the Claude API (batch) and under 1 USD for 27 minutes on a rented
+RTX PRO 6000 (96 GB).
+
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12.
@@ -155,6 +228,11 @@ needs `ANTHROPIC_API_KEY` in `.env`.
 5. Export runs and build the W&B views: `uv run python scripts/collect_runs.py --project nlp-hs26-art-p2`,
    `scripts/workspace_views_p2.py`
 6. Results and error analysis: `notebooks/03_results_p2.ipynb`
+7. Follow-up (needs an `ANTHROPIC_API_KEY` for the first two lines and a GPU with 80 GB for the
+   27B model): `followup/claude_eval.py submit` then `collect`; `followup/rewrite.py describe`,
+   `submit`, `collect` (or `build`, which rebuilds the data files from the saved
+   `followup/data/rewrites.json` without the API); `followup/gpu_queue.sh rewrite` and `llms`;
+   `notebooks/04_followup.ipynb`
 
 A single run: `uv run python scripts/train_transformer.py --pretrained true --lr 3e-5 --layout story`
 or `uv run python scripts/llm_eval.py --bits 8 --both-orders true` (every field of the config
@@ -174,7 +252,8 @@ checkpoint with the best validation loss is kept. Tokenizer: the pretrained byte
 - `src/art_nlp/training.py`: training loop shared by both projects
 - `src/art_nlp/evaluation.py`: predictions of a saved checkpoint on a split
 - `src/art_nlp/cli.py`, `views.py`: command-line flags and W&B logging, W&B view helpers
-- `tests/`: 41 tests, among them: both models have the same architecture, inputs are never
+- `src/art_nlp/followup.py`, `followup/`: fixed samples, prompts and scripts of the follow-up
+- `tests/`: 47 tests, among them: both models have the same architecture, inputs are never
   truncated silently, the LLM scores do not depend on padding or on hypothesis order
 
 # Project 1: word embeddings and RNNs
@@ -257,6 +336,9 @@ checkpoint kept (trainable weights only).
   (July 2019) predates the ART paper (August 2019).
 - Model 3: [swiss-ai/Apertus-8B-Instruct-2509](https://huggingface.co/swiss-ai/Apertus-8B-Instruct-2509),
   Apache-2.0 license, by EPFL, ETH Zurich and CSCS. Loaded in 8 bit with `bitsandbytes`.
+- Follow-up only: [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) and
+  [Qwen/Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B), Apache-2.0 license, text part
+  only; Claude Fable 5.2 and Claude Opus 5.5 through the Claude API (Anthropic).
 - Libraries: PyTorch, Hugging Face `transformers` and `datasets`, Weights & Biases. The models
   are used through the library classes (`AutoModelForMultipleChoice`, `AutoModelForCausalLM`,
   `OneCycleLR`); no code was copied from other repositories.
@@ -278,7 +360,9 @@ Claude Code (Anthropic) was used for:
 - drafting text documents
 
 In Project 1, validation edit types were labelled with the Claude API (Claude Opus 5.5), for
-error analysis only; Project 2 reuses these labels.
+error analysis only; Project 2 reuses these labels. In the follow-up of Project 2, the Claude
+API was used as a model under test (Claude Fable 5.2) and to rewrite training pairs
+(Claude Opus 5.5).
 
 # Author and license
 
