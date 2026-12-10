@@ -36,3 +36,38 @@ def test_jsonl_files_load_like_splits(tmp_path):
     assert load_split(str(path)) == [EX, EX] and split_name(str(path)) == "some_set" and split_name("test") == "test"
     assert Config(train_data=str(path)).run_name().endswith("-some_set-s0")
     assert Config().run_name() == "pretrained-roberta-base-context-lr1e-05-e4-s0"  # names of old runs unchanged
+
+
+RATES = {"error": 0.0, "lowercase_start": 0.0, "no_final_mark": 0.0}
+
+
+def test_tag_prompt_shows_no_label_and_no_example():
+    flipped = Example(EX.obs1, EX.obs2, EX.hyps, 1)
+    assert F.tag_prompt([(3, EX)]) == F.tag_prompt([(3, flipped)])
+    assert all(name in F.tag_prompt([(3, EX)]) for name in F.TYPES)
+
+
+def test_assignments_are_fixed_and_independent_of_the_label():
+    weights, lengths = {"off_path": 0.5, "vague": 0.2, "negation": 0.2, "substitution": 0.1}, [5, 8, 12]
+    words, tasks = F.assignments("train_5000-7", weights, lengths)
+    assert (words, tasks) == F.assignments("train_5000-7", weights, lengths)  # the key decides, nothing else
+    assert len(tasks) == F.CANDIDATES == len({kind for kind, _ in tasks}) and words in lengths
+    prompt = F.candidates_prompt([(7, EX, words, tasks)])
+    assert f"about {words} words" in prompt and "Plausible middle: It rained." in prompt and "It was sunny" not in prompt
+
+
+def test_noise_is_fixed_by_its_key_and_off_at_rate_zero():
+    text = "Tim quickly walked home through the rain."
+    assert F.noisy(text, "k", RATES) == text
+    assert F.noisy(text, "k", RATES | {"lowercase_start": 1.0, "no_final_mark": 1.0}) == text[0].lower() + text[1:-1]
+    changed = F.noisy(text, "k", RATES | {"error": 1.0})
+    assert changed != text and changed == F.noisy(text, "k", RATES | {"error": 1.0})
+    assert F.surface_rates([Example("a", "b", ("it rained", "It was sunny."), 0)]) == {
+        "lowercase_start": 0.5, "no_final_mark": 0.5}
+
+
+def test_candidate_pairs_share_the_plausible_sentence_and_keep_the_label():
+    second = Example(EX.obs1, EX.obs2, EX.hyps[::-1], 1)
+    pairs = F.candidate_pairs(second, "It poured.", ["He swam.", "He slept.", "He ran."], "key", RATES)
+    assert [p.hyps for p in pairs] == [("He swam.", "It poured."), ("He slept.", "It poured."), ("He ran.", "It poured.")]
+    assert all(p.label == 1 for p in pairs)

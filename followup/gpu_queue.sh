@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Follow-up runs on a rented GPU, after the final evaluation. Finished runs are skipped.
-# Usage: gpu_queue.sh check | rewrite | llms
+# Usage: gpu_queue.sh check | rewrite | llms | select | rewrite2 | controls
 set -euo pipefail
 cd "$(dirname "$0")/.."
 D=followup/data
@@ -20,5 +20,17 @@ case "${1:-}" in
     llm --checkpoint swiss-ai/Apertus-8B-Instruct-2509
     llm --checkpoint Qwen/Qwen3.5-9B
     llm --checkpoint Qwen/Qwen3.8-27B ;;
-  *) echo "usage: $0 check|rewrite|llms"; exit 1 ;;
+  select)  # second attempt: keep the hardest of three candidates per story; build the control subsets
+    uv run python followup/adversary.py select
+    uv run python followup/adversary.py subsets ;;
+  rewrite2)  # model 2 on the same 5 000 stories with the selected candidate pairs
+    for s in 0 1 2; do for hyp in false true; do
+      train --seed $s --hyp-only $hyp --train-data $D/train_5000_v2.jsonl --val-data $D/val_500_v2.jsonl \
+            --eval $D/val_500_original.jsonl $D/val_500_v2.jsonl $D/test_eval.jsonl
+    done; done ;;
+  controls)  # no generated text: train pairs as written, chosen by edit size or by a hypothesis-only model
+    for s in 0 1 2; do for name in large_edits small_edits hard_5000; do for hyp in false true; do
+      train --seed $s --hyp-only $hyp --train-data $D/train_$name.jsonl --eval validation $D/test_eval.jsonl
+    done; done; done ;;
+  *) echo "usage: $0 check|rewrite|llms|select|rewrite2|controls"; exit 1 ;;
 esac
