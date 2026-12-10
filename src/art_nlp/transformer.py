@@ -43,6 +43,8 @@ class Config:
 
     def group(self) -> str:
         model = "Model 2: pretrained" if self.pretrained else "Model 1: random init"
+        if self.train_data != "train":
+            model = f"Follow-up: {model.lower()} on {split_name(self.train_data)}"
         return f"{model}{', hypothesis only' if self.hyp_only else ''}"
 
 

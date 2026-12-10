@@ -45,6 +45,7 @@ class Config:
     batch_size: int = 16
     max_new_tokens: int = 256  # cot only
     limit: int = 0  # >0: only the first N examples per split (sanity checks)
+    followup: bool = False  # run after the final evaluation: other models with the frozen prompt
 
     def run_name(self) -> str:
         probe = ("-hyponly" if self.hyp_only else "") + ("-swap" if self.swap else "")
@@ -53,6 +54,8 @@ class Config:
                 f"{'-cot' if self.cot else ''}{probe}-s{self.seed}")
 
     def group(self) -> str:
+        if self.followup:
+            return "Follow-up: other LLMs"
         return "Model 3: LLM, prompted" + (", hypothesis only" if self.hyp_only else "")
 
 
@@ -164,23 +167,26 @@ def split_examples(split: str, shot_ids: list[int], limit: int = 0) -> list[Exam
 
 
 def render(tok, chat: list[dict]) -> str:
-    return tok.apply_chat_template(chat, tokenize=False, add_generation_prompt=True)
+    """The chat in the model's own markup, ready for the answer. Models with a thinking mode answer directly."""
+    return tok.apply_chat_template(chat, tokenize=False, add_generation_prompt=True, enable_thinking=False)
 
 
 def hypothesis_scores(model, tok, data: list[Example], shots: list[Example], cfg: Config):
-    """Scores [N, 2] of the hypotheses in the order shown, answer-token mass, one example prompt."""
+    """Scores [N, 2] of the hypotheses in the order shown, answer-token mass, one example prompt,
+    and the scores of the first pass alone (both_orders only, else None)."""
     if cfg.mode == "each":  # Yes minus No, for each hypothesis alone
         prompts = [render(tok, messages_each(ex, h, shots, cfg)) for ex in data for h in ex.hyps]
         logits, mass = score(model, tok, prompts, cfg.batch_size, VERDICTS)
         scores = (logits[:, 0] - logits[:, 1]).view(len(data), 2)
-        return (scores.flip(1) if cfg.swap else scores), mass, prompts[0]
+        return (scores.flip(1) if cfg.swap else scores), mass, prompts[0], None
     prompts = [render(tok, messages(ex, shots, cfg)) for ex in data]
     scores, mass = score(model, tok, prompts, cfg.batch_size)
+    once = None
     if cfg.both_orders:  # the same question with the hypotheses exchanged; average the log-probabilities
         other = replace(cfg, swap=not cfg.swap)
         flipped, _ = score(model, tok, [render(tok, messages(ex, shots, other)) for ex in data], cfg.batch_size)
-        scores = (scores.log_softmax(-1) + flipped.log_softmax(-1).flip(1)) / 2
-    return scores, mass, prompts[0]
+        once, scores = scores, (scores.log_softmax(-1) + flipped.log_softmax(-1).flip(1)) / 2
+    return scores, mass, prompts[0], once
 
 
 def evaluate(cfg: Config, run=None) -> dict:
@@ -201,9 +207,13 @@ def evaluate(cfg: Config, run=None) -> dict:
             prob = torch.full((len(data),), math.nan)
             metrics = {"invalid": (pred < 0).float().mean().item()}  # unparsable answers count as wrong
         else:
-            logits, mass, example = hypothesis_scores(model, tok, data, shots, cfg)
+            logits, mass, example, once = hypothesis_scores(model, tok, data, shots, cfg)
             pred, prob, texts = logits.argmax(-1), logits.softmax(-1)[:, 1], [""] * len(data)
             metrics = {"loss": F.cross_entropy(logits, gold).item(), "answer_mass": mass.mean().item()}
+            if once is not None:  # what asking once would have given, at no extra cost
+                texts = [f"once:{p:.4f}" for p in once.softmax(-1)[:, 1].tolist()]
+                metrics |= {"acc_once": (once.argmax(-1) == gold).float().mean().item(),
+                            "picks_first_once": (once.argmax(-1) == 0).float().mean().item()}
         metrics["acc"] = (pred == gold).float().mean().item()
         metrics["picks_first"] = (pred == 0).float().mean().item()  # position bias if far from 0.5
         result |= {f"{split}_eval/{k}": v for k, v in metrics.items()}

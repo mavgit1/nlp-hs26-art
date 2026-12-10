@@ -4,7 +4,7 @@ from transformers import AutoTokenizer, LlamaConfig, LlamaForCausalLM
 
 from art_nlp.data import Example
 from art_nlp.llm import (VERDICTS, Config, answer_ids, hypothesis_scores, messages, messages_each, parse_answer,
-                         pick_shots, question, score, shown_label, statement)
+                         pick_shots, question, render, score, shown_label, statement)
 
 EX = Example("Tim went out.", "He came home wet.", ("It rained.", "It was sunny."), 0)
 
@@ -55,6 +55,11 @@ def test_prompt_is_the_same_every_day(tok):
     assert "date" not in text.lower() and text.endswith("<|assistant_start|>")
 
 
+def test_render_leaves_the_frozen_prompt_unchanged(tok):
+    chat = messages(EX, [], Config())  # the thinking switch must not alter a template that has no thinking mode
+    assert render(tok, chat) == tok.apply_chat_template(chat, tokenize=False, add_generation_prompt=True)
+
+
 @pytest.fixture(scope="module")
 def model(tok):
     torch.manual_seed(0)
@@ -85,8 +90,9 @@ def test_scores_that_cannot_prefer_a_position(tok, model):
     shot = Example("o1", "o2", ("good", "bad"), 1)
     for cfg in (Config(mode="each"), Config(both_orders=True), Config(both_orders=True, shots=1)):
         shots = [shot] * cfg.shots
-        shown, _, _ = hypothesis_scores(model, tok, data, shots, cfg)
-        swapped, _, _ = hypothesis_scores(model, tok, data, shots, Config(**{**cfg.__dict__, "swap": True}))
+        shown, _, _, once = hypothesis_scores(model, tok, data, shots, cfg)
+        swapped, _, _, _ = hypothesis_scores(model, tok, data, shots, Config(**{**cfg.__dict__, "swap": True}))
+        assert (once is None) == (cfg.mode == "each")  # the first pass is kept when both orders are asked
         assert torch.allclose(shown, swapped.flip(1), atol=1e-4)  # each hypothesis keeps its score
 
 
