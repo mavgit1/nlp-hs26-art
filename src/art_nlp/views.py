@@ -36,7 +36,7 @@ def runset(runs: list, visible, groupby=(), filters="", group_colors=None, order
 def save(view: ws.Workspace, url: str | None = None) -> None:
     """Create the saved view, or replace the contents of an existing one so its link stays stable."""
     if url:
-        old = ws.Workspace.from_url(url)
+        old = ws.Workspace.from_url(url.replace("forge.coreweave.com/wandb/", "forge.coreweave.com/", 1))  # browser form
         old.name, old.sections, old.settings, old.runset_settings = (
             view.name, view.sections, view.settings, view.runset_settings)
         view = old

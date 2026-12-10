@@ -22,7 +22,8 @@ entity, project = wandb_path(PROJECT)
 runs = finished_runs(PROJECT)
 
 COLORS = {"Model 1: random init": "#2f5fd0", "Model 2: pretrained": "#e07b28", "Model 3: LLM, prompted": "#2a9d6f",
-          "Model 1: random init, hypothesis only": "#9db4ea", "Model 2: pretrained, hypothesis only": "#f0c39a"}
+          "Model 1: random init, hypothesis only": "#9db4ea", "Model 2: pretrained, hypothesis only": "#f0c39a",
+          "Model 3: LLM, prompted, hypothesis only": "#a9d8c4"}
 SPLITS = ["train_eval/acc", "validation_eval/acc", "test_eval/acc"]
 by_group = [ws.Metric("Group")]  # the run group is the readable model name
 
