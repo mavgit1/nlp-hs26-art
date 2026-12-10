@@ -10,7 +10,7 @@ llm() { uv run python scripts/llm_eval.py --skip-done --tags followup --followup
         --both-orders true --splits validation,test --batch-size 64 "$@" || echo "FAILED: $*"; }
 case "${1:-}" in
   check)  # same recipe and seed as the final model 2 run on the course GPU: validation loss 0.304, accuracy 87.7 %
-    train --seed 0 ;;
+    train --seed 0 --no-wandb ;;
   rewrite)  # model 2 on the same 5 000 train pairs, as written and rewritten to read like test pairs
     for s in 0 1 2; do for kind in original rewritten; do for hyp in false true; do
       train --seed $s --hyp-only $hyp --train-data $D/train_5000_$kind.jsonl --val-data $D/val_500_$kind.jsonl \
