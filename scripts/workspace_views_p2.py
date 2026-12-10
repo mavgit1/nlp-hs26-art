@@ -4,6 +4,7 @@ Re-run after new runs: pass the view URLs to keep the links stable.
 
 final view: runs tagged final/baseline, one group per model (3 seeds each for the trained models).
 sweeps view: learning-rate sweeps and comparisons of models 1 and 2, and the LLM prompt variants.
+follow-up view: runs made after the final evaluation (tag followup).
 """
 import argparse
 
@@ -17,6 +18,7 @@ PROJECT = "nlp-hs26-art-p2"
 p = argparse.ArgumentParser()
 p.add_argument("--final-url", help="existing final view to update")
 p.add_argument("--sweeps-url", help="existing sweeps view to update")
+p.add_argument("--followup-url", help="existing follow-up view to update")
 args = p.parse_args()
 entity, project = wandb_path(PROJECT)
 runs = finished_runs(PROJECT)
@@ -55,5 +57,24 @@ sweeps = ws.Workspace(
     settings=SETTINGS,
     runset_settings=runset(runs, lambda r: "sweep" in r.tags, groupby=by_group, group_colors=COLORS))
 
+REWRITE = ["val_500_original_eval/acc", "val_500_rewritten_eval/acc", "test_eval_eval/acc"]
+followup = ws.Workspace(
+    entity=entity, project=project, name="Project 2: follow-up after the final evaluation",
+    sections=[ws.Section(name="A. The frozen prompt on other LLMs (16-bit weights; Claude asked once)", is_open=True,
+                         panels=[wr.BarPlot(title="accuracy: validation and test, both orders",
+                                            metrics=["validation_eval/acc", "test_eval/acc"], orientation="h"),
+                                 wr.BarPlot(title="accuracy when asked once",
+                                            metrics=["validation_eval/acc_once", "test_eval/acc_once"],
+                                            orientation="h")]),
+              ws.Section(name="B. Model 2 on 5 000 train pairs, as written and rewritten (mean ± std, 3 seeds)",
+                         is_open=True, panels=[
+                             wr.BarPlot(title="accuracy: validation as written, validation rewritten, test (1 432)",
+                                        metrics=REWRITE, orientation="h", **SEED_BAND)]),
+              curves("Validation (rewrite experiment)", train=False, grouped=True)],
+    settings=SETTINGS,
+    runset_settings=runset(runs, lambda r: "followup" in r.tags, groupby=by_group,
+                           filters=[ws.Tags().isin(["followup"])], columns=("best/val/acc", "test_eval/acc", *REWRITE)))
+
 save(final, args.final_url)
 save(sweeps, args.sweeps_url)
+save(followup, args.followup_url)
