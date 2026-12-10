@@ -7,7 +7,8 @@ they are computed on the other 1 432 test examples only.
   describe  one call: how do 100 test pairs differ from 100 validation pairs -> data/style.json
   pilot     rewrite a few groups directly, print token use and the projected cost
   submit    rewrite the fixed 5 000 train pairs and 500 validation pairs as a batch
-  collect   write data/{train_5000,val_500}_{original,rewritten}.jsonl and data/test_eval.jsonl
+  collect   save the rewritten hypotheses to data/rewrites.json (the only generated text kept in git)
+  build     write data/{train_5000,val_500}_{original,rewritten}.jsonl and data/test_eval.jsonl from it
 """
 import argparse
 import json
@@ -18,7 +19,7 @@ from art_nlp import followup as F
 from art_nlp.data import load_split, save_jsonl
 
 MODEL = "claude-opus-5-5"
-STYLE = F.DATA / "style.json"
+STYLE, REWRITES = F.DATA / "style.json", F.DATA / "rewrites.json"
 SETS = (("train", "train_5000", F.TRAIN_5000), ("validation", "val_500", F.VAL_500))
 GROUP = 20
 
@@ -65,7 +66,7 @@ def write(found: dict) -> None:
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("step", choices=["describe", "pilot", "submit", "collect"])
+    p.add_argument("step", choices=["describe", "pilot", "submit", "collect", "build"])
     p.add_argument("--effort", default="medium")
     p.add_argument("--groups", type=int, default=3, help="pilot: number of groups")
     args = p.parse_args()
@@ -89,8 +90,14 @@ if __name__ == "__main__":
     elif args.step == "submit":
         every = jobs(args.effort)
         print("batch", api.submit(f"rewrite-{args.effort}", every), len(every), "requests")
-    else:
+    elif args.step == "collect":
         messages = api.collect(f"rewrite-{args.effort}")
         if messages is not None:
             print(api.cost(MODEL, [m.usage for m in messages.values()], batch=True))
-            write(pairs(messages))
+            found = pairs(messages)
+            REWRITES.write_text(json.dumps({name: {str(i): found[(name, i)] for i in ids if (name, i) in found}
+                                            for _, name, ids in SETS}, ensure_ascii=False, indent=0) + "\n")
+            write(found)
+    else:
+        saved = json.loads(REWRITES.read_text())
+        write({(name, int(i)): tuple(pair) for name, items in saved.items() for i, pair in items.items()})

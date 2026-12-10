@@ -22,3 +22,6 @@ wandb/
 *.md
 !README.md
 !EXPECTATIONS.md
+
+# Follow-up data files are rebuilt from rewrites.json (followup/rewrite.py build)
+followup/data/*.jsonl
