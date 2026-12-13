@@ -26,7 +26,9 @@ its answer is read from the next-token scores of "1" and "2".
 ## Results
 
 Accuracy in %. Models 1 and 2: mean ± std over 3 seeds, best-validation-loss checkpoint.
-The LLM is deterministic (one run); its train column is a fixed sample of 1 000 train examples.
+The LLM is one run without sampling; its train column is a fixed sample of 1 000 train examples.
+A repeat of the LLM run on other hardware gave the same accuracy but other predictions on 17% of
+the test examples (see the follow-up).
 Test was evaluated once, after every choice was fixed on validation (commit "Freeze all choices").
 
 | Model | Train | Validation | Test | Expected test |
@@ -69,8 +71,12 @@ Learning rate, one sweep per model (seed 0, exponential steps, best validation l
 - **Input layout:** `<s> O1 </s></s> H </s> O2 </s>` (story order) instead of
   `<s> O1 O2 </s></s> H </s>`. Model 2 over 3 seeds: validation loss 0.303 ± 0.009
   against 0.329 ± 0.003. Model 1: 0.607 against 0.606 (no difference).
-- **Batch size 32.** Batch 128 with the same rate: 0.318 for model 2 on one seed, 0.611 for model 1.
-  The difference for model 2 is about 1.5 times the seed spread; I kept 32.
+- **Batch size 32. This is the weakest decision.** The course advice is the largest batch that
+  fits, which is 128 on this GPU (256 runs out of memory). I started with 32, swept the learning
+  rate at 32 and did not repeat the sweep. Batch 128 with the same rate, one seed, context layout,
+  model 2: validation loss 0.318 against 0.331 (five times the seed spread of that layout),
+  accuracy 86.6% against 88.4%. Model 1: 0.611 against 0.606. Batch 128 was not run in the final
+  layout.
 - **Epochs:** 10 for model 1 and 4 for model 2; the best checkpoint is from epoch 2 or 3 (model 1)
   and 1 or 2 (model 2). Training loss keeps falling after that while validation loss rises.
 
@@ -91,7 +97,8 @@ LLM prompts, zero-shot unless stated, validation, 4-bit weights unless stated:
 | – 2 solved examples | 76.6 | 0.606 | 54% |
 | **– 8-bit weights (final)** | **83.9** | **0.420** | 53% |
 
-Asked once, the model prefers a position whatever the content, and with solved examples it
+Asked once, the quantized model prefers a position whatever the content (with 16-bit weights it
+barely does, see the follow-up), and with solved examples it
 repeats the answer of the last example. Asking in both orders and averaging the two
 log-probabilities cannot prefer a position by construction (tested in `tests/test_llm.py`).
 
@@ -104,15 +111,18 @@ log-probabilities cannot prefer a position by construction (tested in `tests/tes
 - **Validation flatters trained models.** Validation pairs are small edits written like the
   train pairs; test is the original ART dev set, whose pairs were filtered to be hard for BERT.
   The LLM was never trained on ART and still loses 12.7 points, so test pairs are harder in
-  themselves. Model 2 loses 23.5 points: roughly the other half of its drop comes from
-  patterns that hold in train and validation but not in test. Its hypothesis-only baseline
-  (77.7% on validation, 58.1% on test) shows the same thing.
+  themselves. Model 2 loses 23.5 points, 11 more than the LLM. My explanation is that it also
+  learned patterns that hold in train and validation but not in test; its hypothesis-only
+  baseline (77.7% on validation, 58.1% on test) points the same way. This is an interpretation
+  from a difference of two numbers, not a measurement.
 - **The LLM reasons most from the story.** It gains 15.5 points from seeing O1 and O2,
   model 2 gains 6.7, model 1 nothing. It is the best model on test although it is behind
   model 2 on validation.
-- **The prompt format mattered more than its wording.** Removing the position bias was worth
-  19 points; three wordings differed by 9 points, mostly through their bias. Solved examples
-  and written-out reasoning did not help this model.
+- **For the quantized model, the prompt format mattered more than its wording.** Removing the
+  position bias was worth 19 points; three wordings differed by 9 points, mostly through their
+  bias. Solved examples and written-out reasoning did not help this model. The follow-up shows
+  that the bias comes mostly from the quantized weights: at 16 bit, asking in both orders adds
+  2.8 points on test.
 - **Limits.** The LLM is one model with one prompt family, 8-bit weights and no finetuning.
   The ART dev set is public, so the LLM may have seen our test split in pretraining; I cannot
   rule that out. Layout and batch size were compared on validation only. The LLM result at
@@ -124,8 +134,9 @@ On this small dataset pretraining decides whether a Transformer learns the task 
 prompted 8B LLM that never saw the training data beats the finetuned model on test.
 Validation accuracy was a poor guide: it ranked the finetuned model first and overstated it by
 23 points, so the hypothesis-only baseline and the held-out test split were needed to see what the
-models use. For the LLM, how the answer is collected (both orders, scores instead of text)
-mattered more than how the question is worded.
+models use. For the LLM with quantized weights, how the answer is collected (both orders, scores
+instead of text) mattered more than how the question is worded; with 16-bit weights most of that
+effect is gone (follow-up).
 
 Experiment tracking (W&B project `marvin-huber-hochschule-luzern/nlp-hs26-art-p2`), saved views:
 [final models](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=ql2dyraeaxt) and
@@ -142,7 +153,9 @@ above; they test two explanations offered in the interpretation. Analysis in
 
 The frozen prompt of model 3, unchanged, on the same model with 16-bit weights, on two Qwen
 models and on Claude Fable 5.2. Accuracy in %; validation is a fixed subset of 500 examples.
-The Claude API returns no scores, so Fable is asked once and its answer is read as text.
+The Claude API returns no scores, so Fable is asked once and its answer is read as text. Fable
+also reasons before it answers (this cannot be switched off), while the local models answer with
+one token, so its number is not like for like.
 
 | Model | Val, asked once | Val, both orders | Test, asked once | Test, both orders |
 |---|---|---|---|---|
@@ -163,8 +176,9 @@ The Claude API returns no scores, so Fable is asked once and its answer is read 
   another batch size. With 16-bit weights two batch sizes agree on 98%.
 - **Asking in both orders helps less the stronger the model is**: 5.8 points for the 8-bit
   model, 2.8 at 16 bit, 1.8 for Qwen 9B, 0.8 for Qwen 27B.
-- **Model family and size both matter.** At about the same size, Qwen 9B is 6 points above
-  Apertus on test; three times the size adds another 3.6.
+- **Other models do better with the same prompt.** At about the same size, Qwen3.5 9B is 6
+  points above Apertus on test. Qwen3.8 27B is another 3.6 above, but it is larger and a newer
+  version, so the two cannot be separated.
 - **Every LLM loses 7 to 14 points from validation to test**, Fable included (98.6% to 91.9%,
   at the 91.4% reported for humans in the ART paper). Test pairs are harder in themselves.
   As for model 3, these models may have seen the public ART dev set in pretraining.
@@ -178,7 +192,8 @@ experiments look at 100 test inputs (no labels), so their test numbers are a dia
 not a result of the project. They are computed on the other 1 432 test examples.
 
 How the less plausible hypothesis fails, classified by Claude Opus 5.5 on 100 pairs each
-(definitions in `src/art_nlp/followup.py`):
+(definitions in `src/art_nlp/followup.py`). Train pairs were not classified; their edit sizes
+are like those of validation. The classification was not checked by a person:
 
 | Type of distractor | Validation | Test |
 |---|---|---|
