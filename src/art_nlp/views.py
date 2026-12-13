@@ -13,10 +13,11 @@ def finished_runs(project: str) -> list:
     return [r for r in wandb.Api().runs("/".join(wandb_path(project))) if r.state == "finished"]
 
 
-def curves(title: str, train: bool, grouped: bool = False) -> ws.Section:
+def curves(title: str, train: bool, grouped: bool = False, legend: str | None = None) -> ws.Section:
     # train is logged every 50 steps and noisy; validation once per epoch, unsmoothed
     opts = {"smoothing_type": "exponential", "smoothing_factor": 0.6} if train else {"smoothing_type": "none"}
     opts |= SEED_BAND if grouped else {}
+    opts |= {"legend_template": legend} if legend else {}
     split = "train" if train else "val"
     return ws.Section(name=title, is_open=True, layout_settings=ws.SectionLayoutSettings(columns=2, rows=1), panels=[
         wr.LinePlot(title=f"{split} loss", x="epoch", y=[f"{split}/loss"], **opts),
@@ -25,10 +26,11 @@ def curves(title: str, train: bool, grouped: bool = False) -> ws.Section:
 
 def runset(runs: list, visible, groupby=(), filters="", group_colors=None, order="best/val/loss",
            columns=("best/val/loss", "best/val/acc", "best/epoch")) -> ws.RunsetSettings:
-    """Runs sorted by a validation metric; runs that are not visible are switched off."""
+    """Runs sorted by a validation metric (or by group name, if order is a ws.Metric); runs that are not
+    visible are switched off."""
     return ws.RunsetSettings(
         groupby=list(groupby), filters=filters, group_colors=group_colors or {},
-        order=[ws.Ordering(ws.Summary(order), ascending=True)],
+        order=[ws.Ordering(ws.Summary(order) if isinstance(order, str) else order, ascending=True)],
         pinned_columns=["run:displayName"] + [f"summary:{c}" for c in columns],
         run_settings={r.id: ws.RunSettings(disabled=not visible(r)) for r in runs})
 
