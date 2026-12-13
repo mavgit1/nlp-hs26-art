@@ -139,8 +139,9 @@ instead of text) mattered more than how the question is worded; with 16-bit weig
 effect is gone (follow-up).
 
 Experiment tracking (W&B project `marvin-huber-hochschule-luzern/nlp-hs26-art-p2`), saved views:
-[final models](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=ql2dyraeaxt) and
-[sweeps and prompts](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=ufrta86vi7x).
+[final models](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=ql2dyraeaxt),
+[sweeps of models 1 and 2](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=ufrta86vi7x) and
+[prompts of model 3](https://forge.coreweave.com/wandb/marvin-huber-hochschule-luzern/nlp-hs26-art-p2?nw=yhbz5kgwtvr).
 
 ## Follow-up after the final evaluation
 
