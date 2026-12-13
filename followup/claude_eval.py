@@ -89,7 +89,7 @@ if __name__ == "__main__":
             result = save(messages, meta) | api.cost(MODEL, [m.usage for m in messages.values()], batch=True)
             print(result)
             entity, project = wandb_path("nlp-hs26-art-p2")
-            with wandb.init(entity=entity, project=project, name=NAME, group="Follow-up: other LLMs",
+            with wandb.init(entity=entity, project=project, name=NAME, group=f"Follow-up LLM: {MODEL}, asked once",
                             tags=["followup"], config={"checkpoint": MODEL, "effort": args.effort,
                                                        "instruction": "plain", "shots": 0, "asked": "once"}) as run:
                 run.summary.update(result | {"val/acc": result["validation_eval/acc"]})

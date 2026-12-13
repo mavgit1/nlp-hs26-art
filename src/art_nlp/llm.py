@@ -54,8 +54,8 @@ class Config:
                 f"{'-cot' if self.cot else ''}{probe}-s{self.seed}")
 
     def group(self) -> str:
-        if self.followup:
-            return "Follow-up: other LLMs"
+        if self.followup:  # one group per model, so each gets its own bar
+            return f"Follow-up LLM: {self.checkpoint.split('/')[-1]}, {self.bits}-bit"
         return "Model 3: LLM, prompted" + (", hypothesis only" if self.hyp_only else "")
 
 
